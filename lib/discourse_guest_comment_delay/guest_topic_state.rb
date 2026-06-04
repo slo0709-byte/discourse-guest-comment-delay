@@ -8,7 +8,7 @@ module DiscourseGuestCommentDelay
     end
 
     def active?
-      delay_minutes.positive? && visible_posts_count < total_posts_count
+      delay_minutes.positive? && (hidden_state_posts_count.positive? || visible_posts_count < total_posts_count)
     end
 
     def to_h
@@ -69,7 +69,34 @@ module DiscourseGuestCommentDelay
     def visible_posts
       return [] unless @topic_view.respond_to?(:posts)
 
+      raw_posts.reject { |post| hidden_state_post?(post) }
+    end
+
+    def hidden_state_posts_count
+      raw_posts.count { |post| hidden_state_post?(post) }
+    end
+
+    def raw_posts
+      return [] unless @topic_view.respond_to?(:posts)
+
       Array(@topic_view.posts)
+    end
+
+    def hidden_state_post?(post)
+      return true if redacted_hidden_post?(post)
+      return false unless delay_minutes.positive?
+      return false unless post.respond_to?(:post_number) && post.post_number.to_i > 1
+      return false unless post.respond_to?(:created_at) && post.created_at
+
+      post.created_at > cutoff_time
+    end
+
+    def redacted_hidden_post?(post)
+      post.instance_variable_get(:@guest_comment_delay_redacted) == true
+    end
+
+    def cutoff_time
+      @cutoff_time ||= @resolver.cutoff_time(category: topic_category)
     end
   end
 end

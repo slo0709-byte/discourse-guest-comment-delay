@@ -31,4 +31,34 @@ RSpec.describe DiscourseGuestCommentDelay do
       described_class.reduce_cooked_fragment_for_guest!(fragment: fragment, post: post)
     end
   end
+
+  it "forwards process_action positional args keyword args and block while request scope is active" do
+    marker_user = Object.new
+    controller_class = Class.new do
+      prepend DiscourseGuestCommentDelay::RequestScopeExtension
+
+      define_method(:current_user) { marker_user }
+
+      def process_action(action_name, flag:, &block)
+        {
+          active: DiscourseGuestCommentDelay.request_scope_active?,
+          user: DiscourseGuestCommentDelay.request_scope_user,
+          action_name: action_name,
+          flag: flag,
+          block_value: block.call
+        }
+      end
+    end
+
+    result = controller_class.new.process_action(:show, flag: "forwarded") { "block-forwarded" }
+
+    expect(result).to eq(
+      active: true,
+      user: marker_user,
+      action_name: :show,
+      flag: "forwarded",
+      block_value: "block-forwarded"
+    )
+    expect(described_class.request_scope_active?).to be(false)
+  end
 end

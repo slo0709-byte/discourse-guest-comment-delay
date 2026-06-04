@@ -47,7 +47,7 @@ RSpec.describe DiscourseGuestCommentDelay::SearchPostSerializerExtension do
     expect(serializer_class.new(post, FakeSearchGuardian.new(true)).blurb).to eq("Hidden for 60 minutes")
   end
 
-  it "keeps search blurbs for logged-in users" do
+  it "hides delayed search blurbs from logged-in non-bypass users" do
     serializer_class = Class.new do
       prepend DiscourseGuestCommentDelay::SearchPostSerializerExtension
 
@@ -69,6 +69,6 @@ RSpec.describe DiscourseGuestCommentDelay::SearchPostSerializerExtension do
       topic: FakeSearchTopic.new(FakeSearchCategory.new({}))
     )
 
-    expect(serializer_class.new(post, FakeSearchGuardian.new(false)).blurb).to eq("visible search blurb")
+    expect(serializer_class.new(post, FakeSearchGuardian.new(false)).blurb).to eq("Hidden for 60 minutes")
   end
 end

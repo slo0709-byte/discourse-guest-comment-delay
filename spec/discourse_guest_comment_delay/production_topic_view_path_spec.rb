@@ -62,6 +62,14 @@ RSpec.describe "guest comment delay production topic view path" do
       def self.guest_comment_delay_placeholder_text
         "Hidden for %{delay_minutes} minutes"
       end
+
+      def self.guest_comment_delay_bypass_staff
+        true
+      end
+
+      def self.guest_comment_delay_bypass_group_names
+        ""
+      end
     end
 
     topic_view_class = Class.new do
@@ -133,7 +141,7 @@ RSpec.describe "guest comment delay production topic view path" do
     expect(serializer_calls.any? { |serializer, field, *_| serializer == :topic_view && field == :guest_comment_delay_notice }).to be(true)
   end
 
-  it "leaves logged-in topic views unchanged" do
+  it "hides delayed replies from non-bypass logged-in users in production topic views" do
     plugin_instance = Class.new do
       def register_category_custom_field_type(*) = nil
       def register_preloaded_category_custom_fields(*) = nil
@@ -143,12 +151,36 @@ RSpec.describe "guest comment delay production topic view path" do
     DiscourseGuestCommentDelay.register!(plugin_instance)
 
     topic = FakeProductionTopic.new(FakeProductionCategory.new({}), 2, 1171)
-    reply = FakeProductionPost.new(post_number: 2, created_at: Time.now, topic: topic, body: "logged in visible reply")
+    reply = FakeProductionPost.new(
+      post_number: 2,
+      created_at: Time.now,
+      topic: topic,
+      body: "LEAK CHECK LOGGED-IN DELAYED SECRET"
+    )
 
     topic_view = TopicView.new(topic, Object.new, posts: [reply])
 
-    expect(topic_view.posts.first.raw).to eq("logged in visible reply")
-    expect(topic_view.posts.first.cooked).to include("logged in visible reply")
+    expect(topic_view.posts.first.raw).to eq("Hidden for 60 minutes")
+    expect(topic_view.posts.first.cooked).to include("guest-comment-delay-placeholder")
+    expect(topic_view.posts.first.cooked).not_to include("LEAK CHECK LOGGED-IN DELAYED SECRET")
     expect(topic_view.instance_variable_get(:@guest_comment_delay_notice)).to be_nil
+  end
+
+  it "restores a previously redacted post when the next viewer has bypass access" do
+    staff_viewer = Struct.new(:staff?, :groups).new(true, [])
+    topic = FakeProductionTopic.new(FakeProductionCategory.new({}), 2, 1171)
+    reply = FakeProductionPost.new(
+      post_number: 2,
+      created_at: Time.now,
+      topic: topic,
+      body: "LEAK CHECK STAFF BYPASS SECRET"
+    )
+
+    DiscourseGuestCommentDelay.decorate_hidden_posts_for_guest([reply], user: Object.new)
+    expect(reply.raw).to eq("Hidden for 60 minutes")
+
+    DiscourseGuestCommentDelay.decorate_hidden_posts_for_guest([reply], user: staff_viewer)
+    expect(reply.raw).to eq("LEAK CHECK STAFF BYPASS SECRET")
+    expect(reply.cooked).to include("LEAK CHECK STAFF BYPASS SECRET")
   end
 end

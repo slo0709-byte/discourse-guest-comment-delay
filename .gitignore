@@ -1,5 +1,9 @@
 .playwright-mcp/
 .sisyphus/
+.omo/
+.debug-journal.md
+evidence/
+plans/
 *.gem
 *.tar.gz
 *.png

@@ -16,7 +16,7 @@ RSpec.describe DiscourseGuestCommentDelay::GuestTopicState do
 
   it "reports guest-safe summary fields for visible posts" do
     first_post = FakePost.new(1, Time.utc(2026, 4, 1, 12, 0, 0))
-    visible_reply = FakePost.new(2, Time.utc(2026, 4, 7, 12, 0, 0))
+    visible_reply = FakePost.new(2, Time.utc(2026, 4, 7, 10, 30, 0))
     category = FakeCategory.new({})
     topic_view = FakeTopicView.new([first_post, visible_reply], FakeTopic.new(3, 3, category))
 
@@ -35,7 +35,7 @@ RSpec.describe DiscourseGuestCommentDelay::GuestTopicState do
       delay_minutes: 60,
       visible_posts_count: 2,
       visible_reply_count: 1,
-      visible_last_posted_at: Time.utc(2026, 4, 7, 12, 0, 0),
+      visible_last_posted_at: Time.utc(2026, 4, 7, 10, 30, 0),
       visible_after_at: "2026-04-07T12:30:00Z"
     )
   end
@@ -54,6 +54,59 @@ RSpec.describe DiscourseGuestCommentDelay::GuestTopicState do
       visible_reply_count: 0,
       visible_last_posted_at: nil,
       visible_after_at: nil
+    )
+  end
+
+  it "excludes redacted hidden placeholders from guest-visible state" do
+    first_post = FakePost.new(1, Time.utc(2026, 4, 7, 12, 0, 0))
+    redacted_reply = FakePost.new(2, Time.utc(2026, 4, 7, 12, 30, 0))
+    redacted_reply.instance_variable_set(:@guest_comment_delay_redacted, true)
+    category = FakeCategory.new({})
+    topic_view = FakeTopicView.new([first_post, redacted_reply], FakeTopic.new(3, 2, category))
+
+    allow(resolver).to receive(:effective_delay_minutes).with(category: category).and_return(60)
+    allow(resolver).to receive(:cutoff_time).with(category: category).and_return(Time.utc(2026, 4, 7, 11, 45, 0))
+
+    hidden_relation = instance_double("HiddenRelation")
+    post_class = Class.new
+    allow(post_class).to receive(:where).with(topic_id: 3).and_return(hidden_relation)
+    allow(hidden_relation).to receive(:where).with("post_number > 1 AND created_at > ?", Time.utc(2026, 4, 7, 11, 45, 0)).and_return(hidden_relation)
+    allow(hidden_relation).to receive(:minimum).with(:created_at).and_return(Time.utc(2026, 4, 7, 12, 30, 0))
+    Object.const_set(:Post, post_class)
+
+    expect(described_class.new(topic_view: topic_view, resolver: resolver).to_h).to eq(
+      active: true,
+      delay_minutes: 60,
+      visible_posts_count: 1,
+      visible_reply_count: 0,
+      visible_last_posted_at: Time.utc(2026, 4, 7, 12, 0, 0),
+      visible_after_at: "2026-04-07T13:30:00Z"
+    )
+  end
+
+  it "excludes undecorated replies that are still inside the delay window" do
+    first_post = FakePost.new(1, Time.utc(2026, 4, 7, 12, 0, 0))
+    hidden_reply = FakePost.new(2, Time.utc(2026, 4, 7, 12, 30, 0))
+    visible_reply = FakePost.new(3, Time.utc(2026, 4, 7, 10, 30, 0))
+    category = FakeCategory.new({})
+    topic_view = FakeTopicView.new([first_post, hidden_reply, visible_reply], FakeTopic.new(3, 3, category))
+
+    allow(resolver).to receive(:effective_delay_minutes).with(category: category).and_return(60)
+    allow(resolver).to receive(:cutoff_time).with(category: category).and_return(Time.utc(2026, 4, 7, 11, 45, 0))
+
+    hidden_relation = instance_double("HiddenRelation")
+    post_class = Class.new
+    allow(post_class).to receive(:where).with(topic_id: 3).and_return(hidden_relation)
+    allow(hidden_relation).to receive(:where).with("post_number > 1 AND created_at > ?", Time.utc(2026, 4, 7, 11, 45, 0)).and_return(hidden_relation)
+    allow(hidden_relation).to receive(:minimum).with(:created_at).and_return(Time.utc(2026, 4, 7, 12, 30, 0))
+    Object.const_set(:Post, post_class)
+
+    expect(described_class.new(topic_view: topic_view, resolver: resolver).to_h).to include(
+      active: true,
+      visible_posts_count: 2,
+      visible_reply_count: 1,
+      visible_last_posted_at: Time.utc(2026, 4, 7, 12, 0, 0),
+      visible_after_at: "2026-04-07T13:30:00Z"
     )
   end
 end

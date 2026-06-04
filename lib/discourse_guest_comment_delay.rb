@@ -8,12 +8,14 @@ require_relative "discourse_guest_comment_delay/guest_topic_state"
 require_relative "discourse_guest_comment_delay/posts_controller_extension"
 require_relative "discourse_guest_comment_delay/post_item_excerpt_extension"
 require_relative "discourse_guest_comment_delay/post_serializer_extension"
+require_relative "discourse_guest_comment_delay/quote_redaction"
 require_relative "discourse_guest_comment_delay/request_scope_extension"
 require_relative "discourse_guest_comment_delay/search_post_serializer_extension"
 require_relative "discourse_guest_comment_delay/topic_notice"
 require_relative "discourse_guest_comment_delay/topic_view_filter"
 require_relative "discourse_guest_comment_delay/topic_view_hook"
 require_relative "discourse_guest_comment_delay/topic_view_extension"
+require_relative "discourse_guest_comment_delay/visibility_policy"
 
 module DiscourseGuestCommentDelay
   PLUGIN_NAME = "discourse-guest-comment-delay"
@@ -100,10 +102,7 @@ module DiscourseGuestCommentDelay
   end
 
   def guest_hidden_post?(post:, scope: nil)
-    return false unless guest_scope?(scope)
-    return false unless post.respond_to?(:post_number) && post.post_number.to_i > 1
-
-    !EffectiveDelayResolver.new.visible_to_guest?(post: post, category: category_for_post(post: post))
+    VisibilityPolicy.new.hidden?(post: post, scope: scope)
   end
 
   def guest_hidden_post_for_user?(post:, user: nil)
@@ -131,6 +130,7 @@ module DiscourseGuestCommentDelay
 
   def decorate_post_for_guest(post, user: nil)
     return decorate_hidden_post_for_guest(post, user: user) if guest_hidden_post_for_user?(post: post, user: user)
+    restore_guest_comment_delay_decoration!(post)
     return post if post.instance_variable_get(:@guest_comment_delay_quote_redacted)
     return post unless post.respond_to?(:cooked)
 
@@ -158,40 +158,32 @@ module DiscourseGuestCommentDelay
     post
   end
 
+  def restore_guest_comment_delay_decoration!(post)
+    return post unless post.instance_variable_get(:@guest_comment_delay_redacted) || post.instance_variable_get(:@guest_comment_delay_quote_redacted)
+
+    singleton = post.singleton_class
+    %i[cooked raw excerpt].each do |method_name|
+      singleton.remove_method(method_name) if singleton.method_defined?(method_name)
+    end
+    post.remove_instance_variable(:@guest_comment_delay_redacted) if post.instance_variable_get(:@guest_comment_delay_redacted)
+    post.remove_instance_variable(:@guest_comment_delay_quote_redacted) if post.instance_variable_get(:@guest_comment_delay_quote_redacted)
+    post
+  end
+
   def decorate_hidden_posts_for_guest(posts, user: nil)
     Array(posts).map { |post| decorate_post_for_guest(post, user: user) }
   end
 
   def redact_hidden_quotes_for_guest(cooked:, post:, scope: nil, text: false)
-    return cooked unless guest_scope?(scope)
     return cooked if cooked.to_s.empty?
 
-    redacted = cooked.to_s.gsub(%r{<aside\b(?=[^>]*\bclass=["'][^"']*\bquote\b[^"']*["'])(?=[^>]*\bdata-post=["'](\d+)["'])(?=[^>]*\bdata-topic=["'](\d+)["'])[^>]*>.*?</aside>}mi) do |quote_html|
-      quoted_post_number = Regexp.last_match(1).to_i
-      quoted_topic_id = Regexp.last_match(2).to_i
-      quoted_post = find_post_by_topic_and_number(topic_id: quoted_topic_id, post_number: quoted_post_number)
-
-      if quoted_post && guest_hidden_post?(post: quoted_post, scope: scope)
-        redact_quote_html(quote_html, delay_minutes: delay_minutes_for_post(post: quoted_post))
-      else
-        quote_html
-      end
-    end
-
-    text ? text_from_html(redacted) : redacted
+    QuoteRedaction.redact_hidden_quotes(cooked: cooked, scope: scope, text: text)
   end
 
   def find_post_by_topic_and_number(topic_id:, post_number:)
     return nil unless defined?(Post) && Post.respond_to?(:find_by)
 
     Post.find_by(topic_id: topic_id, post_number: post_number)
-  end
-
-  def redact_quote_html(quote_html, delay_minutes:)
-    quote_html.sub(
-      %r{<blockquote\b[^>]*>.*?</blockquote>}mi,
-      "<blockquote><p>#{ERB::Util.html_escape(placeholder_text(delay_minutes: delay_minutes))}</p></blockquote>"
-    )
   end
 
   def text_from_html(html)

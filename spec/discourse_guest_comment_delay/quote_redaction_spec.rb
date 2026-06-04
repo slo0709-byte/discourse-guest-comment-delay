@@ -14,6 +14,7 @@ RSpec.describe "guest quote redaction" do
   end
 
   FakeQuoteGuardian = Struct.new(:anonymous?)
+  FakeQuoteViewer = Struct.new(:staff?, :groups)
 
   let(:original_post) { Object.const_defined?(:Post) ? Post : nil }
   let(:original_site_setting) { Object.const_defined?(:SiteSetting) ? SiteSetting : nil }
@@ -42,6 +43,8 @@ RSpec.describe "guest quote redaction" do
     site_setting_class = Class.new do
       def self.guest_comment_delay_minutes = 60
       def self.guest_comment_delay_placeholder_text = "Hidden for %{delay_minutes} minutes"
+      def self.guest_comment_delay_bypass_staff = true
+      def self.guest_comment_delay_bypass_group_names = ""
     end
 
     Object.const_set(:Post, post_class)
@@ -75,7 +78,7 @@ RSpec.describe "guest quote redaction" do
     expect(redacted).not_to include("hidden secret")
   end
 
-  it "keeps quoted hidden replies for logged-in users" do
+  it "hides quoted hidden replies for logged-in non-bypass users" do
     cooked = '<aside class="quote" data-post="12" data-topic="1171"><blockquote><p>hidden secret</p></blockquote></aside>'
 
     redacted = DiscourseGuestCommentDelay.redact_hidden_quotes_for_guest(
@@ -84,7 +87,29 @@ RSpec.describe "guest quote redaction" do
       scope: FakeQuoteGuardian.new(false)
     )
 
-    expect(redacted).to include("hidden secret")
+    expect(redacted).not_to include("hidden secret")
+    expect(redacted).to include("Hidden for 60 minutes")
+  end
+
+  it "replaces quoted hidden replies when the quote contains nested aside markup" do
+    cooked = <<~HTML
+      <aside class="quote" data-post="12" data-topic="1171">
+        <blockquote>
+          <aside class="onebox">nested preview</aside>
+          <p>hidden secret</p>
+        </blockquote>
+      </aside>
+    HTML
+
+    redacted = DiscourseGuestCommentDelay.redact_hidden_quotes_for_guest(
+      cooked: cooked,
+      post: instance_double("Post"),
+      scope: FakeQuoteGuardian.new(true)
+    )
+
+    expect(redacted).to include("Hidden for 60 minutes")
+    expect(redacted).not_to include("hidden secret")
+    expect(redacted).not_to include("nested preview")
   end
 
   it "decorates visible crawler posts that quote hidden replies" do
@@ -101,5 +126,24 @@ RSpec.describe "guest quote redaction" do
 
     expect(decorated.cooked).to include("Hidden for 60 minutes")
     expect(decorated.cooked).not_to include("hidden secret")
+  end
+
+  it "restores quoted content when a previously redacted post is rendered for a bypass viewer" do
+    visible_post = FakeQuotePost.new(
+      topic_id: 1171,
+      post_number: 13,
+      created_at: Time.now,
+      topic: topic,
+      cooked_value: '<aside class="quote" data-post="12" data-topic="1171"><blockquote><p>hidden secret</p></blockquote></aside>',
+      excerpt_value: 'hidden secret'
+    )
+
+    DiscourseGuestCommentDelay.decorate_post_for_guest(visible_post, user: Object.new)
+    expect(visible_post.cooked).to include("Hidden for 60 minutes")
+    expect(visible_post.cooked).not_to include("hidden secret")
+
+    DiscourseGuestCommentDelay.decorate_post_for_guest(visible_post, user: FakeQuoteViewer.new(true, []))
+    expect(visible_post.cooked).to include("hidden secret")
+    expect(visible_post.cooked).not_to include("Hidden for 60 minutes")
   end
 end

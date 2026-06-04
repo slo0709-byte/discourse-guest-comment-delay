@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 # name: discourse-guest-comment-delay
-# about: Hide recent replies from anonymous users until a configured delay expires.
+# about: 对游客隐藏最新评论，直到配置的延迟时间结束。
 # version: 0.1.0
 # authors: OpenAI
-# url: https://github.com/discourse/discourse
+# url: https://github.com/joo2017/discourse-guest-comment-delay
 
 require_relative "lib/discourse_guest_comment_delay"
 

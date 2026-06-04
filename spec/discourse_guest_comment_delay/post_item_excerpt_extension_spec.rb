@@ -64,7 +64,7 @@ RSpec.describe DiscourseGuestCommentDelay::PostItemExcerptExtension do
     expect(serializer.excerpt).not_to include("hidden activity secret")
   end
 
-  it "keeps PostItemExcerpt summaries for logged-in users" do
+  it "hides PostItemExcerpt summaries for logged-in non-bypass users" do
     serializer_class = Class.new do
       prepend DiscourseGuestCommentDelay::PostItemExcerptExtension
 
@@ -72,16 +72,17 @@ RSpec.describe DiscourseGuestCommentDelay::PostItemExcerptExtension do
 
       def initialize(object, scope) = (@object = object; @scope = scope)
       def cooked = object.cooked
-      def excerpt = "visible activity summary"
+      def excerpt = "hidden activity summary"
     end
 
     post = FakeExcerptPost.new(
       post_number: 2,
       created_at: Time.now,
       topic: FakeExcerptTopic.new(1171, FakeExcerptCategory.new({})),
-      cooked_value: "<p>visible activity summary</p>"
+      cooked_value: "<p>hidden activity summary</p>"
     )
 
-    expect(serializer_class.new(post, FakeExcerptGuardian.new(false)).excerpt).to eq("visible activity summary")
+    expect(serializer_class.new(post, FakeExcerptGuardian.new(false)).cooked).to include("Hidden for 60 minutes")
+    expect(serializer_class.new(post, FakeExcerptGuardian.new(false)).excerpt).to eq("Hidden for 60 minutes")
   end
 end

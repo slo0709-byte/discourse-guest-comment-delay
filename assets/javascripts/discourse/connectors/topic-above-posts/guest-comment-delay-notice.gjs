@@ -1,3 +1,5 @@
+import { i18n } from "discourse-i18n";
+
 const MINUTES_PER_HOUR = 60;
 
 function resolveDelayMinutes(model) {
@@ -16,28 +18,32 @@ function resolveDelayMinutes(model) {
   return null;
 }
 
-function formatDelayDurationZh(minutes) {
+function formatDelayDuration(minutes) {
   if (!Number.isFinite(minutes) || minutes <= 0) {
-    return "几分钟";
+    return i18n("guest_comment_delay.duration_unknown");
   }
 
   if (minutes % MINUTES_PER_HOUR === 0) {
-    return `${minutes / MINUTES_PER_HOUR} 小时`;
+    return i18n("guest_comment_delay.duration_hours", {
+      count: minutes / MINUTES_PER_HOUR,
+    });
   }
 
-  return `${minutes} 分钟`;
+  return i18n("guest_comment_delay.duration_minutes", { count: minutes });
 }
 
-function buildGuestNoticeZh(model) {
-  const delayDuration = formatDelayDurationZh(resolveDelayMinutes(model));
+function buildGuestNotice(model) {
+  const delayDuration = formatDelayDuration(resolveDelayMinutes(model));
 
-  return `部分最新评论对游客暂时不可见，将在约 ${delayDuration} 后可见；登录后可立即查看。`;
+  return i18n("guest_comment_delay.topic_notice", {
+    delay_duration: delayDuration,
+  });
 }
 
 <template>
   {{#if @model.guest_comment_delay_notice}}
     <div class="guest-comment-delay-notice alert alert-info">
-      {{buildGuestNoticeZh @model}}
+      {{buildGuestNotice @model}}
     </div>
   {{/if}}
 </template>

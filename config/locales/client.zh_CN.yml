@@ -2,4 +2,9 @@ zh_CN:
   js:
     guest_comment_delay:
       topic_notice: "部分最新评论对游客暂时不可见，将在约 %{delay_duration} 后可见；登录后可立即查看。"
+      duration_unknown: "几分钟"
+      duration_minutes: "%{count} 分钟"
+      duration_hours: "%{count} 小时"
       visible_after_prefix: "最早一条隐藏回复预计将在 "
+      category_override_label: "游客回复延迟覆盖（分钟）"
+      category_override_description: "留空继承全局设置。设置为 0 表示该分类不限制。"
